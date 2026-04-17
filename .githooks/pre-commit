@@ -1,0 +1,60 @@
+#!/usr/bin/env pwsh
+#
+# PRE-COMMIT HOOK — BUGGY VERSION (reproduces customer issue)
+#
+# This hook formats staged .sql files and then tries to commit them.
+# The `git commit` inside the hook causes "fatal: cannot lock ref 'HEAD'"
+# because Git already holds the lock during the pre-commit phase.
+#
+
+$ErrorActionPreference = 'Stop'
+
+$repoRoot = (git rev-parse --show-toplevel).Trim()
+$fakeFormatter = Join-Path $repoRoot 'fake-sqlprompt.ps1'
+
+# Get staged .sql files
+$files = git diff --cached --name-only --diff-filter=AM -- '*.sql'
+
+if (-not $files) {
+    Write-Host "[hook] No SQL files staged, skipping."
+    exit 0
+}
+
+Write-Host "[hook] Found staged SQL files to format:" -ForegroundColor Cyan
+$files | ForEach-Object { Write-Host "  → $_" }
+
+# Format each file
+foreach ($file in $files) {
+    $fullPath = Join-Path $repoRoot $file
+    if (Test-Path $fullPath) {
+        & $fakeFormatter -FilePath $fullPath
+    }
+}
+
+# Re-stage the formatted files
+foreach ($file in $files) {
+    git add -- $file
+    if ($LASTEXITCODE -ne 0) {
+        throw "git add failed for '$file'"
+    }
+}
+
+Write-Host "[hook] Files formatted and re-staged." -ForegroundColor Green
+
+# ============================================================
+# BUG: This `git commit` inside a pre-commit hook causes the error.
+# Git already holds a lock on HEAD — a second commit will fail with:
+#   fatal: cannot lock ref 'HEAD'
+# ============================================================
+$originalMessage = (git log -1 --pretty=%B 2>$null)
+if ($LASTEXITCODE -eq 0 -and $originalMessage) {
+    $newMessage = "$($originalMessage.TrimEnd()) *** REFORMATTED***"
+    Write-Host "[hook] Committing reformatted files..." -ForegroundColor Yellow
+    git commit --no-verify -m $newMessage
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[hook] ERROR: git commit inside hook failed!" -ForegroundColor Red
+        exit 1
+    }
+} else {
+    Write-Host "[hook] This appears to be the first commit, skipping reformat commit."
+}

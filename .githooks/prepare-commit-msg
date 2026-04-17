@@ -1,0 +1,33 @@
+#!/usr/bin/env pwsh
+#
+# PREPARE-COMMIT-MSG HOOK
+#
+# This hook appends " *** REFORMATTED***" to the commit message if any
+# .sql files were formatted by the pre-commit hook.
+#
+# This is the correct way to modify commit messages — NOT by running
+# `git commit` inside the pre-commit hook.
+#
+
+param(
+    [string]$MessageFile,
+    [string]$Source = "",
+    [string]$SHA = ""
+)
+
+# Only modify user-initiated commits (not merges, amends, etc.)
+if ($Source -and $Source -ne "message") {
+    exit 0
+}
+
+# Check if any .sql files are staged
+$sqlFiles = git diff --cached --name-only --diff-filter=AM -- '*.sql'
+
+if ($sqlFiles) {
+    $message = Get-Content -Path $MessageFile -Raw
+    if ($message -notmatch '\*\*\* REFORMATTED\*\*\*') {
+        $newMessage = "$($message.TrimEnd()) *** REFORMATTED***"
+        Set-Content -Path $MessageFile -Value $newMessage -NoNewline
+        Write-Host "[hook] Appended REFORMATTED tag to commit message." -ForegroundColor Cyan
+    }
+}

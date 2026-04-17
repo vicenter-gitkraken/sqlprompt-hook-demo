@@ -1,0 +1,51 @@
+#!/usr/bin/env pwsh
+#
+# PRE-COMMIT HOOK — FIXED VERSION
+#
+# This hook formats staged .sql files and re-stages them, then exits
+# with code 0 so Git (or GitKraken) completes the commit normally.
+#
+# KEY FIX: No `git commit` inside the hook. The pre-commit hook's job
+# is to validate/transform staged files. The actual commit is handled
+# by Git after the hook exits successfully.
+#
+# NOTE: If you want " *** REFORMATTED***" appended to the commit message,
+# use a `prepare-commit-msg` hook instead (see below).
+#
+
+$ErrorActionPreference = 'Stop'
+
+$repoRoot = (git rev-parse --show-toplevel).Trim()
+$fakeFormatter = Join-Path $repoRoot 'fake-sqlprompt.ps1'
+
+# Get staged .sql files
+$files = git diff --cached --name-only --diff-filter=AM -- '*.sql'
+
+if (-not $files) {
+    Write-Host "[hook] No SQL files staged, skipping."
+    exit 0
+}
+
+Write-Host "[hook] Found staged SQL files to format:" -ForegroundColor Cyan
+$files | ForEach-Object { Write-Host "  → $_" }
+
+# Format each file
+foreach ($file in $files) {
+    $fullPath = Join-Path $repoRoot $file
+    if (Test-Path $fullPath) {
+        & $fakeFormatter -FilePath $fullPath
+    }
+}
+
+# Re-stage the formatted files so the commit includes the formatted version
+foreach ($file in $files) {
+    git add -- $file
+    if ($LASTEXITCODE -ne 0) {
+        throw "git add failed for '$file'"
+    }
+}
+
+Write-Host "[hook] Files formatted and re-staged. Commit will proceed." -ForegroundColor Green
+
+# Exit 0 = success → Git/GitKraken proceeds with the commit
+exit 0
